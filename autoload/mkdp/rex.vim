@@ -50,6 +50,27 @@ function! s:report_open_error(code, stderr_lines) abort
   endif
 endfunction
 
+function! s:maybe_report_vim_error(state) abort
+  if a:state.exited && a:state.closed && a:state.code !=# 0
+    call s:report_open_error(a:state.code, a:state.stderr)
+  endif
+endfunction
+
+function! s:on_vim_err(state, channel, msg) abort
+  call add(a:state.stderr, a:msg)
+endfunction
+
+function! s:on_vim_close(state, channel) abort
+  let a:state.closed = 1
+  call s:maybe_report_vim_error(a:state)
+endfunction
+
+function! s:on_vim_exit(state, job, code) abort
+  let a:state.exited = 1
+  let a:state.code = a:code
+  call s:maybe_report_vim_error(a:state)
+endfunction
+
 function! mkdp#rex#open_browser(url) abort
   let l:port = s:extract_port(a:url)
   if !empty(l:port)
@@ -63,8 +84,8 @@ function! mkdp#rex#open_browser(url) abort
   endif
   call add(l:cmd, a:url)
 
-  let l:stderr = []
   if has('nvim')
+    let l:stderr = []
     let l:job = jobstart(l:cmd, {
           \ 'stderr_buffered': 1,
           \ 'on_stderr': {_, data, __ -> extend(l:stderr, data)},
@@ -74,11 +95,16 @@ function! mkdp#rex#open_browser(url) abort
       call mkdp#util#echo_messages('Error', '[markdown-preview.nvim]: failed to start rex open')
     endif
   else
-    call job_start(l:cmd, {
+    let l:state = { 'closed': 0, 'exited': 0, 'code': 0, 'stderr': [] }
+    let l:job = job_start(l:cmd, {
           \ 'err_mode': 'nl',
-          \ 'err_cb': {_, msg -> add(l:stderr, msg)},
-          \ 'exit_cb': {_, code -> code !=# 0 ? s:report_open_error(code, l:stderr) : 0},
+          \ 'err_cb': function('s:on_vim_err', [l:state]),
+          \ 'close_cb': function('s:on_vim_close', [l:state]),
+          \ 'exit_cb': function('s:on_vim_exit', [l:state]),
           \ })
+    if job_status(l:job) ==# 'fail'
+      call mkdp#util#echo_messages('Error', '[markdown-preview.nvim]: failed to start rex open')
+    endif
   endif
 endfunction
 
@@ -88,7 +114,6 @@ function! mkdp#rex#close_forwards() abort
   endif
 
   let l:ports = copy(s:rex_ports)
-  let s:rex_ports = {}
 
   " Redirect stderr because `rex fwd ls --json` prints "No forwards." to stderr when empty.
   let l:raw = system('rex fwd ls --json 2>/dev/null')
@@ -103,7 +128,7 @@ function! mkdp#rex#close_forwards() abort
   endtry
 
   let l:forwards = get(l:data, 'forwards', [])
-  if type(l:forwards) !=# v:t_list || empty(l:forwards)
+  if type(l:forwards) !=# v:t_list
     return
   endif
 
@@ -128,5 +153,14 @@ function! mkdp#rex#close_forwards() abort
   if !empty(l:ids)
     let l:args = map(l:ids, 'shellescape(v:val)')
     call system('rex fwd close ' . join(l:args, ' ') . ' 2>/dev/null')
+    if v:shell_error !=# 0
+      return
+    endif
   endif
+
+  for l:port in keys(l:ports)
+    if has_key(s:rex_ports, l:port)
+      call remove(s:rex_ports, l:port)
+    endif
+  endfor
 endfunction

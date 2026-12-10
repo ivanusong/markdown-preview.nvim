@@ -125,7 +125,8 @@ client when editing inside a Rex terminal (`$REX_BLOCK` is set or
 
 - `"auto"` (default): enable automatically inside Rex terminals unless
   `browser` or `browserfunc` is explicitly set.
-- `true` / `1`: always use `rex open` when `rex` is on `PATH`.
+- `true` / `1`: use `rex open` when `rex` is on `PATH` unless `browserfunc` is
+  explicitly set.
 - `false` / `0`: disable Rex integration.
 
 #### `rex_client`: `""`

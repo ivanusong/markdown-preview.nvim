@@ -15,7 +15,12 @@ function! mkdp#autocmd#init() abort
       " itself, so pass its number.
       autocmd BufHidden,BufUnload <buffer> call mkdp#rpc#preview_close(str2nr(expand('<abuf>')))
     endif
-    " server close autocmd
+  augroup END
+
+  " keep VimLeave outside the per-buffer group so mkdp#autocmd#clear_buf()
+  " cannot drop server/forward cleanup before the editor exits
+  augroup MKDP_VIM_LEAVE
+    autocmd!
     autocmd VimLeave * call mkdp#rpc#stop_server()
   augroup END
 endfunction
